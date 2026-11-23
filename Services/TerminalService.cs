@@ -19,6 +19,12 @@ namespace berllanoWorker.Services;
 // Credenciales/config por (sucursal,caja): IConfiguracionCajaService (cberp).
 public class TerminalService : ITerminalService
 {
+    // Caja contable fija del POS: los pagos Banorte y sus lecturas
+    // (secuencia, voucher) siempre se registran/consultan en la caja 1.
+    // cfg.Caja sigue identificando el equipo fisico: terminal Payworks e
+    // impresora destino del voucher.
+    private const int CajaContablePos = 1;
+
     private readonly ConcurrentDictionary<string, SemaphoreSlim> _locksPorTerminal =
         new(StringComparer.OrdinalIgnoreCase);
     private readonly ILogger<TerminalService> _logger;
@@ -172,7 +178,7 @@ public class TerminalService : ITerminalService
                     await using var cmd = new SqlCommand(sql, cn) { CommandTimeout = 30 };
                     cmd.Parameters.AddWithValue("@sucursal", (short)cfg.Sucursal);
                     cmd.Parameters.AddWithValue("@no_venta", request.NoVenta);
-                    cmd.Parameters.AddWithValue("@caja", (short)cfg.Caja);
+                    cmd.Parameters.AddWithValue("@caja", (short)CajaContablePos);
                     cmd.Parameters.AddWithValue("@tipo_pago", 7);
                     cmd.Parameters.AddWithValue("@tarjeta", tarjeta);
                     cmd.Parameters.AddWithValue("@codigo_transaccion", codigoTransaccion);
@@ -207,7 +213,7 @@ public class TerminalService : ITerminalService
 
                     await using var cmdSeq = new SqlCommand(sqlSeq, cn) { CommandTimeout = 10 };
                     cmdSeq.Parameters.AddWithValue("@sucursal", (short)cfg.Sucursal);
-                    cmdSeq.Parameters.AddWithValue("@caja", (short)cfg.Caja);
+                    cmdSeq.Parameters.AddWithValue("@caja", (short)CajaContablePos);
                     cmdSeq.Parameters.AddWithValue("@no_venta", request.NoVenta);
                     cmdSeq.Parameters.AddWithValue("@codigo_transaccion", codigoTransaccion);
 
@@ -251,9 +257,10 @@ public class TerminalService : ITerminalService
                 var connString = _configCaja.ObtenerConnectionString();
                 if (!string.IsNullOrWhiteSpace(connString))
                 {
-                    // Preparar parámetros para sp_ticket_banorte
+                    // Preparar parámetros para sp_ticket_banorte (lee el pago
+                    // registrado en la caja contable fija)
                     var folio = (int)request.NoVenta;
-                    var caja = cfg.Caja;
+                    var caja = CajaContablePos;
                     var suc = cfg.Sucursal;
                     var autorizacion = res.CodigoAutorizacion;
                     var secuencia = res.NumeroSecuencia ?? 0;
@@ -261,7 +268,7 @@ public class TerminalService : ITerminalService
                     var tipoPago = 7;
                     var numTerminal = cfg.Afiliacion;
                     var total = (double)request.Monto;
-                    var expiracionTarjeta = res.FechaExpiracion.Length == 4 ? 
+                    var expiracionTarjeta = res.FechaExpiracion.Length == 4 ?
                         res.FechaExpiracion[..2] + "/" + res.FechaExpiracion[2..] : res.FechaExpiracion;
                     var tipoTarjetaV = !string.IsNullOrWhiteSpace(res.MarcaTarjeta) ? res.MarcaTarjeta : "VISA";
                     var bancoPlastico = !string.IsNullOrWhiteSpace(res.BancoEmisor) ? res.BancoEmisor : "BANORTE";
@@ -270,7 +277,7 @@ public class TerminalService : ITerminalService
                     var numControl = res.NumControl;
                     var estadoAutorizacion = res.Aprobada ? "APROBADA" : "DECLINADA";
                     var referenciaOriginal = "";
-                    var tipoTarj = (res.EmvPrefName.Contains("DEB", StringComparison.OrdinalIgnoreCase) || 
+                    var tipoTarj = (res.EmvPrefName.Contains("DEB", StringComparison.OrdinalIgnoreCase) ||
                                    res.TipoTarjeta.Contains("DEB", StringComparison.OrdinalIgnoreCase)) ? "D" : "C";
                     var pin = res.UsoPin == "1";
                     var fechaTran = DateTime.Now.ToString("dd/MM/yyyy HH:mm:ss");
@@ -464,7 +471,7 @@ public class TerminalService : ITerminalService
             {
                 cmd1.Parameters.AddWithValue("@ref", referenciaPayworks);
                 cmd1.Parameters.AddWithValue("@sucursal", (short)cfg.Sucursal);
-                cmd1.Parameters.AddWithValue("@caja", (short)cfg.Caja);
+                cmd1.Parameters.AddWithValue("@caja", (short)CajaContablePos);
                 cmd1.Parameters.AddWithValue("@no_venta", request.NoVenta!.Value);
                 await cmd1.ExecuteNonQueryAsync(ct);
             }
@@ -482,7 +489,7 @@ public class TerminalService : ITerminalService
 
                 await using var cmd2 = new SqlCommand(sql2, cn) { CommandTimeout = 30 };
                 cmd2.Parameters.AddWithValue("@sucursal", (short)cfg.Sucursal);
-                cmd2.Parameters.AddWithValue("@caja", (short)cfg.Caja);
+                cmd2.Parameters.AddWithValue("@caja", (short)CajaContablePos);
                 cmd2.Parameters.AddWithValue("@no_venta", request.NoVenta!.Value);
                 await cmd2.ExecuteNonQueryAsync(ct);
             }
@@ -954,7 +961,7 @@ public class TerminalService : ITerminalService
             await using var cmd = new SqlCommand(sql, cn) { CommandTimeout = 30 };
             cmd.Parameters.AddWithValue("@sucursal", (short)cfg.Sucursal);
             cmd.Parameters.AddWithValue("@no_venta", request.NoVenta);
-            cmd.Parameters.AddWithValue("@caja", (short)cfg.Caja);
+            cmd.Parameters.AddWithValue("@caja", (short)CajaContablePos);
             cmd.Parameters.AddWithValue("@tipo_pago", 7);
             cmd.Parameters.AddWithValue("@tarjeta", tarjeta);
             cmd.Parameters.AddWithValue("@codigo_transaccion", codigoTransaccion);
@@ -989,7 +996,7 @@ public class TerminalService : ITerminalService
 
             await using var cmdSeq = new SqlCommand(sqlSeq, cn) { CommandTimeout = 10 };
             cmdSeq.Parameters.AddWithValue("@sucursal", (short)cfg.Sucursal);
-            cmdSeq.Parameters.AddWithValue("@caja", (short)cfg.Caja);
+            cmdSeq.Parameters.AddWithValue("@caja", (short)CajaContablePos);
             cmdSeq.Parameters.AddWithValue("@no_venta", request.NoVenta);
             cmdSeq.Parameters.AddWithValue("@codigo_transaccion", codigoTransaccion);
 
@@ -1014,9 +1021,10 @@ public class TerminalService : ITerminalService
             var connString = _configCaja.ObtenerConnectionString();
             if (string.IsNullOrWhiteSpace(connString)) return;
 
-            // Preparar parámetros para sp_ticket_banorte
+            // Preparar parámetros para sp_ticket_banorte (lee el pago
+            // registrado en la caja contable fija)
             var folio = (int)request.NoVenta;
-            var caja = cfg.Caja;
+            var caja = CajaContablePos;
             var suc = cfg.Sucursal;
             var autorizacion = res.CodigoAutorizacion;
             var secuencia = res.NumeroSecuencia ?? 0;
@@ -1024,7 +1032,7 @@ public class TerminalService : ITerminalService
             var tipoPago = 7;
             var numTerminal = cfg.Afiliacion;
             var total = (double)request.Monto;
-            var expiracionTarjeta = res.FechaExpiracion.Length == 4 ? 
+            var expiracionTarjeta = res.FechaExpiracion.Length == 4 ?
                 res.FechaExpiracion[..2] + "/" + res.FechaExpiracion[2..] : res.FechaExpiracion;
             var tipoTarjetaV = !string.IsNullOrWhiteSpace(res.MarcaTarjeta) ? res.MarcaTarjeta : "VISA";
             var bancoPlastico = !string.IsNullOrWhiteSpace(res.BancoEmisor) ? res.BancoEmisor : "BANORTE";
