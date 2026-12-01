@@ -1,4 +1,4 @@
-using System.Text;
+﻿using System.Text;
 using berllanoWorker.Filters;
 using berllanoWorker.Interfaces;
 using berllanoWorker.Middleware;
@@ -35,6 +35,8 @@ builder.Services.AddCors(options =>
 builder.Services.AddSingleton<IConfiguracionCajaService, ConfiguracionCajaService>();
 builder.Services.AddSingleton<IImpresionService, ImpresionService>();
 builder.Services.AddSingleton<ITerminalService, TerminalService>();
+// Lector de huellas segun Biometria:Marca (un solo lector fisico por equipo).
+builder.Services.AddSingleton<ILectorHuella>(sp => berllanoWorker.Services.Lectores.FabricaLector.Crear(sp));
 builder.Services.AddSingleton<IBiometriaService, BiometriaService>();
 
 builder.Services.AddControllers(options =>

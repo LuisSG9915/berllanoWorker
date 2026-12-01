@@ -325,17 +325,125 @@ public class ImprimirVoucherRequestDto : TerminalConfigOverrideDto
 }
 
 // POST /api/biometria/huella -> { "empleado": "0003" }
+// guardar=true graba la plantilla con huella_guardar (si no viene, aplica
+// Biometria:GuardarEnrolamientoEnBd).
 public class BiometriaHuellaRequestDto
 {
     [JsonPropertyName("empleado")]
     public string Empleado { get; set; } = string.Empty;
+
+    [JsonPropertyName("guardar")]
+    public bool? Guardar { get; set; }
 }
 
-// Respuesta de POST /api/biometria/identificar -> { "claveEmpleado": "0003" }
+// Respuesta de POST /api/biometria/identificar ->
+// { "claveEmpleado": "0003", "nombre": "...", "ticket": "..." }
+// El ticket (un solo uso, vence en 60 s) se manda a POST /api/biometria/bitacora.
 public class BiometriaIdentificarResponseDto
 {
     [JsonPropertyName("claveEmpleado")]
     public string ClaveEmpleado { get; set; } = string.Empty;
+
+    [JsonPropertyName("nombre")]
+    public string Nombre { get; set; } = string.Empty;
+
+    [JsonPropertyName("ticket")]
+    public string Ticket { get; set; } = string.Empty;
+}
+
+// POST /api/biometria/bitacora -> { "ticket": "...", "sucursal": 3 }
+public class BiometriaBitacoraRequestDto
+{
+    [JsonPropertyName("ticket")]
+    public string Ticket { get; set; } = string.Empty;
+
+    [JsonPropertyName("sucursal")]
+    public int? Sucursal { get; set; }
+}
+
+// resultado: "Entrada" | "Salida" | "Rechazado" (el SP no la grabo: duplicado, horario...)
+public class BiometriaBitacoraResponseDto
+{
+    [JsonPropertyName("resultado")]
+    public string Resultado { get; set; } = string.Empty;
+
+    [JsonPropertyName("claveEmpleado")]
+    public string ClaveEmpleado { get; set; } = string.Empty;
+
+    [JsonPropertyName("nombre")]
+    public string Nombre { get; set; } = string.Empty;
+
+    [JsonPropertyName("mensaje")]
+    public string Mensaje { get; set; } = string.Empty;
+
+    [JsonPropertyName("fecha")]
+    public DateTime? Fecha { get; set; }
+}
+
+// GET /api/biometria/trabajadores?sucursal=3&todas=false
+public class BiometriaTrabajadorDto
+{
+    [JsonPropertyName("claveEmpleado")]
+    public string ClaveEmpleado { get; set; } = string.Empty;
+
+    [JsonPropertyName("nombre")]
+    public string Nombre { get; set; } = string.Empty;
+
+    [JsonPropertyName("tieneHuella")]
+    public bool TieneHuella { get; set; }
+}
+
+// GET /api/biometria/huella/progreso
+public class BiometriaProgresoDto
+{
+    [JsonPropertyName("activo")]
+    public bool Activo { get; set; }
+
+    [JsonPropertyName("empleado")]
+    public string Empleado { get; set; } = string.Empty;
+
+    [JsonPropertyName("muestras")]
+    public int Muestras { get; set; }
+
+    [JsonPropertyName("requeridas")]
+    public int Requeridas { get; set; }
+
+    [JsonPropertyName("mensaje")]
+    public string Mensaje { get; set; } = string.Empty;
+}
+
+// GET /api/biometria/estado?sucursal=3
+public class BiometriaEstadoDto
+{
+    [JsonPropertyName("sucursal")]
+    public int Sucursal { get; set; }
+
+    [JsonPropertyName("nombreSucursal")]
+    public string NombreSucursal { get; set; } = string.Empty;
+
+    [JsonPropertyName("bdConectada")]
+    public bool BdConectada { get; set; }
+
+    [JsonPropertyName("mensajeBd")]
+    public string MensajeBd { get; set; } = string.Empty;
+
+    [JsonPropertyName("fechaServidor")]
+    public DateTime? FechaServidor { get; set; }
+
+    [JsonPropertyName("huellasCargadas")]
+    public int HuellasCargadas { get; set; }
+
+    [JsonPropertyName("lectorMarca")]
+    public string LectorMarca { get; set; } = string.Empty;
+
+    [JsonPropertyName("lectorConectado")]
+    public bool LectorConectado { get; set; }
+
+    [JsonPropertyName("lectorOcupado")]
+    public bool LectorOcupado { get; set; }
+
+    [JsonPropertyName("lectorDescripcion")]
+    public string LectorDescripcion { get; set; } = string.Empty;
 }
 
 
