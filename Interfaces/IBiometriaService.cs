@@ -10,7 +10,9 @@ public interface IBiometriaService
     Task RecargarCacheHuellasAsync(CancellationToken ct = default);
 
     // Checador
+    Task<BiometriaLoginResponseDto> LoginAsync(BiometriaLoginRequestDto request, CancellationToken ct = default);
     Task<BiometriaBitacoraResponseDto> RegistrarBitacoraAsync(BiometriaBitacoraRequestDto request, CancellationToken ct = default);
+    Task<List<BiometriaSucursalDto>> ObtenerSucursalesAsync(CancellationToken ct = default);
     Task<List<BiometriaTrabajadorDto>> ObtenerTrabajadoresAsync(int? sucursal, bool todas, CancellationToken ct = default);
     Task BorrarHuellaAsync(string empleado, CancellationToken ct = default);
     Task<BiometriaEstadoDto> ObtenerEstadoAsync(int? sucursal, CancellationToken ct = default);

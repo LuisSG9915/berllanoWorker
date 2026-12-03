@@ -36,6 +36,20 @@ public class HardwareValidationException : HardwareException
     public HardwareValidationException(string message) : base(message) { }
 }
 
+// 401: usuario o contrasena incorrectos.
+public class CredencialesInvalidasException : HardwareException
+{
+    public override int StatusCode => StatusCodes.Status401Unauthorized;
+    public CredencialesInvalidasException(string message) : base(message) { }
+}
+
+// 403: credenciales correctas, pero el perfil no tiene el permiso.
+public class AccesoDenegadoException : HardwareException
+{
+    public override int StatusCode => StatusCodes.Status403Forbidden;
+    public AccesoDenegadoException(string message) : base(message) { }
+}
+
 // 404: el recurso existe, pero no hay datos que lo respalden (empleado sin
 // huella registrada, huella no identificada contra el padron).
 public class HardwareNotFoundException : HardwareException

@@ -351,6 +351,29 @@ public class BiometriaIdentificarResponseDto
     public string Ticket { get; set; } = string.Empty;
 }
 
+// POST /api/biometria/login -> { "usuario": "...", "password": "..." }
+// Valida contra cat_usuarios y el permiso CHECADOR_ADMIN del perfil (SP huella_login).
+public class BiometriaLoginRequestDto
+{
+    [JsonPropertyName("usuario")]
+    public string Usuario { get; set; } = string.Empty;
+
+    [JsonPropertyName("password")]
+    public string Password { get; set; } = string.Empty;
+}
+
+public class BiometriaLoginResponseDto
+{
+    [JsonPropertyName("usuario")]
+    public string Usuario { get; set; } = string.Empty;
+
+    [JsonPropertyName("nombre")]
+    public string Nombre { get; set; } = string.Empty;
+
+    [JsonPropertyName("perfil")]
+    public int Perfil { get; set; }
+}
+
 // POST /api/biometria/bitacora -> { "ticket": "...", "sucursal": 3 }
 public class BiometriaBitacoraRequestDto
 {
@@ -378,6 +401,20 @@ public class BiometriaBitacoraResponseDto
 
     [JsonPropertyName("fecha")]
     public DateTime? Fecha { get; set; }
+
+    // Sucursal con la que se registro (la de config_ERP.mdb).
+    [JsonPropertyName("sucursal")]
+    public int Sucursal { get; set; }
+}
+
+// GET /api/biometria/sucursales
+public class BiometriaSucursalDto
+{
+    [JsonPropertyName("sucursal")]
+    public int Sucursal { get; set; }
+
+    [JsonPropertyName("nombre")]
+    public string Nombre { get; set; } = string.Empty;
 }
 
 // GET /api/biometria/trabajadores?sucursal=3&todas=false
@@ -444,6 +481,16 @@ public class BiometriaEstadoDto
 
     [JsonPropertyName("lectorDescripcion")]
     public string LectorDescripcion { get; set; } = string.Empty;
+
+    // Sucursal fija de la asistencia (config_ERP.mdb); 0 si no se pudo leer.
+    [JsonPropertyName("sucursalAsistencia")]
+    public int SucursalAsistencia { get; set; }
+
+    [JsonPropertyName("nombreSucursalAsistencia")]
+    public string NombreSucursalAsistencia { get; set; } = string.Empty;
+
+    [JsonPropertyName("mensajeSucursalAsistencia")]
+    public string MensajeSucursalAsistencia { get; set; } = string.Empty;
 }
 
 

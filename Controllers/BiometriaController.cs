@@ -32,6 +32,12 @@ public class BiometriaController : ControllerBase
         return Ok(resultado);
     }
 
+    // Login de administracion del checador: usuario del ERP con permiso CHECADOR_ADMIN.
+    // 200 { usuario, nombre, perfil } | 401 credenciales | 403 sin permiso.
+    [HttpPost("login")]
+    public async Task<IActionResult> Login([FromBody] BiometriaLoginRequestDto request, CancellationToken ct)
+        => Ok(await _biometriaService.LoginAsync(request, ct));
+
     // Registra entrada/salida con el ticket que devolvio /identificar (un solo uso, 60 s).
     [HttpPost("bitacora")]
     public async Task<IActionResult> Bitacora([FromBody] BiometriaBitacoraRequestDto request, CancellationToken ct)
@@ -59,6 +65,11 @@ public class BiometriaController : ControllerBase
         await _biometriaService.BorrarHuellaAsync(empleado, ct);
         return Ok(new { status = 200, mensaje = "Huella borrada" });
     }
+
+    // Catalogo de sucursales (selector del checador).
+    [HttpGet("sucursales")]
+    public async Task<IActionResult> Sucursales(CancellationToken ct)
+        => Ok(await _biometriaService.ObtenerSucursalesAsync(ct));
 
     // Trabajadores activos de la sucursal (todas=true: de todas) con indicador de huella.
     [HttpGet("trabajadores")]

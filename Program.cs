@@ -36,7 +36,9 @@ builder.Services.AddSingleton<IConfiguracionCajaService, ConfiguracionCajaServic
 builder.Services.AddSingleton<IImpresionService, ImpresionService>();
 builder.Services.AddSingleton<ITerminalService, TerminalService>();
 // Lector de huellas segun Biometria:Marca (un solo lector fisico por equipo).
-builder.Services.AddSingleton<ILectorHuella>(sp => berllanoWorker.Services.Lectores.FabricaLector.Crear(sp));
+// Marca del lector: cat_RecursosWorker de db_pos (recurso LectorHuella); respaldo Biometria:Marca.
+builder.Services.AddSingleton<ILectorHuella, berllanoWorker.Services.Lectores.LectorConfigurable>();
+builder.Services.AddSingleton<berllanoWorker.Services.SucursalAsistencia>();
 builder.Services.AddSingleton<IBiometriaService, BiometriaService>();
 
 builder.Services.AddControllers(options =>

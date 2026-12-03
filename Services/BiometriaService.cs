@@ -21,6 +21,12 @@ namespace berllanoWorker.Services;
 //     huella_borrar          @clave_empleado -> filas
 //     huella_trabajadores    @sucursal, @todas -> clave_empleado, nombre, tiene_huella
 //     huella_registrar_asistencia @clave_empleado, @sucursal -> resultado, mensaje, fecha
+//     huella_sucursales                      -> sucursal, nombre
+//     huella_fecha_servidor                  -> fecha (hora oficial de la asistencia)
+// - Conexion: ConnectionStrings:pos (db_pos de la sucursal, cuyos huella_* llaman
+//   a CBERP); si no existe se usa ConnectionStrings:cberp.
+// - La sucursal de la asistencia la fija config_ERP.mdb (SucursalAsistencia); la
+//   del cliente solo aplica a la lista de trabajadores y al orden del padron.
 // - El padron se cachea en memoria (CacheHuellasMinutos) con respaldo en
 //   ArchivoCacheLocal (JSON base64) para cortes de WAN.
 // - Identificar y registrar en bitacora son dos llamadas: identificar entrega un
@@ -37,6 +43,7 @@ public class BiometriaService : IBiometriaService
 
     private readonly ILogger<BiometriaService> _logger;
     private readonly ILectorHuella _lector;
+    private readonly SucursalAsistencia _sucursalAsistencia;
     private readonly string _connString;
     private readonly TimeSpan _timeoutCaptura;
     private readonly TimeSpan _cacheHuellas;
@@ -52,11 +59,15 @@ public class BiometriaService : IBiometriaService
     private readonly ConcurrentDictionary<string, Ticket> _tickets = new();
     private volatile BiometriaProgresoDto _progreso = new();
 
-    public BiometriaService(IConfiguration configuration, ILectorHuella lector, ILogger<BiometriaService> logger)
+    public BiometriaService(IConfiguration configuration, ILectorHuella lector, SucursalAsistencia sucursalAsistencia,
+        ILogger<BiometriaService> logger)
     {
         _logger = logger;
         _lector = lector;
-        _connString = configuration.GetConnectionString("cberp") ?? string.Empty;
+        _sucursalAsistencia = sucursalAsistencia;
+        _connString = configuration.GetConnectionString("pos") is { Length: > 0 } pos
+            ? pos
+            : configuration.GetConnectionString("cberp") ?? string.Empty;
         _timeoutCaptura = TimeSpan.FromSeconds(configuration.GetValue("Biometria:TimeoutCapturaSegundos", 15));
         _cacheHuellas = TimeSpan.FromMinutes(configuration.GetValue("Biometria:CacheHuellasMinutos", 10));
         _archivoCacheLocal = configuration.GetValue<string>("Biometria:ArchivoCacheLocal")
@@ -147,7 +158,8 @@ public class BiometriaService : IBiometriaService
             || ticket.VenceUtc < DateTime.UtcNow)
             throw new HardwareValidationException("Lectura de huella vencida o no valida, vuelva a colocar el dedo.");
 
-        var suc = Suc(request.Sucursal);
+        // Fija: config_ERP.mdb. request.Sucursal se ignora (compatibilidad).
+        var suc = _sucursalAsistencia.Obtener(fresca: true);
         await using var cn = await AbrirConexionAsync(ct);
         await using var cmd = Sp(cn, "huella_registrar_asistencia", 30);
         cmd.Parameters.Add("@clave_empleado", SqlDbType.NVarChar, 20).Value = ticket.Clave;
@@ -155,7 +167,7 @@ public class BiometriaService : IBiometriaService
         await using var rd = await cmd.ExecuteReaderAsync(ct);
 
         // reg_bitacora2 puede devolver sus propios conjuntos: se busca el nuestro.
-        var dto = new BiometriaBitacoraResponseDto { ClaveEmpleado = ticket.Clave, Nombre = ticket.Nombre };
+        var dto = new BiometriaBitacoraResponseDto { ClaveEmpleado = ticket.Clave, Nombre = ticket.Nombre, Sucursal = suc };
         do
         {
             if (rd.FieldCount == 3 && rd.GetName(0).Equals("resultado", StringComparison.OrdinalIgnoreCase)
@@ -268,6 +280,46 @@ public class BiometriaService : IBiometriaService
     public Task RecargarCacheHuellasAsync(CancellationToken ct = default) => PadronAsync(forzar: true, ct);
 
     // -----------------------------------------------------------------
+    // Login de administracion del checador (usuarios y perfiles del ERP)
+    // -----------------------------------------------------------------
+    public async Task<BiometriaLoginResponseDto> LoginAsync(BiometriaLoginRequestDto request, CancellationToken ct = default)
+    {
+        var usuario = request.Usuario?.Trim() ?? "";
+        var password = request.Password ?? "";
+        if (usuario.Length == 0 || usuario.Length > 40 || password.Length == 0 || password.Length > 26)
+            throw new CredencialesInvalidasException("Usuario o contraseña incorrectos.");
+
+        await using var cn = await AbrirConexionAsync(ct);
+        await using var cmd = Sp(cn, "huella_login", 15);
+        cmd.Parameters.Add("@usuario", SqlDbType.NVarChar, 40).Value = usuario;
+        cmd.Parameters.Add("@password", SqlDbType.NVarChar, 26).Value = password;
+        await using var rd = await cmd.ExecuteReaderAsync(ct);
+        if (!await rd.ReadAsync(ct))
+            throw new HardwareValidationException("El procedimiento huella_login no devolvio resultado.");
+
+        var resultado = rd.GetString(0).Trim();
+        var dto = new BiometriaLoginResponseDto
+        {
+            Usuario = rd.IsDBNull(1) ? usuario : rd.GetString(1).Trim(),
+            Nombre = rd.IsDBNull(2) ? "" : rd.GetString(2).Trim(),
+            Perfil = rd.IsDBNull(3) ? 0 : Convert.ToInt32(rd.GetValue(3)),
+        };
+
+        switch (resultado)
+        {
+            case "OK":
+                _logger.LogInformation("Login checador: acceso concedido a {Usuario} (perfil {Perfil}).", dto.Usuario, dto.Perfil);
+                return dto;
+            case "SIN_PERMISO":
+                _logger.LogWarning("Login checador: {Usuario} (perfil {Perfil}) sin permiso CHECADOR_ADMIN.", dto.Usuario, dto.Perfil);
+                throw new AccesoDenegadoException("Acceso denegado: su perfil no tiene permiso para administrar el checador.");
+            default:
+                _logger.LogWarning("Login checador: credenciales incorrectas para {Usuario}.", usuario);
+                throw new CredencialesInvalidasException("Usuario o contraseña incorrectos.");
+        }
+    }
+
+    // -----------------------------------------------------------------
     // Consultas para la pantalla del checador
     // -----------------------------------------------------------------
     public async Task<List<BiometriaTrabajadorDto>> ObtenerTrabajadoresAsync(int? sucursal, bool todas, CancellationToken ct = default)
@@ -290,6 +342,23 @@ public class BiometriaService : IBiometriaService
         return lista;
     }
 
+    public async Task<List<BiometriaSucursalDto>> ObtenerSucursalesAsync(CancellationToken ct = default)
+    {
+        var lista = new List<BiometriaSucursalDto>();
+        await using var cn = await AbrirConexionAsync(ct);
+        await using var cmd = Sp(cn, "huella_sucursales", 15);
+        await using var rd = await cmd.ExecuteReaderAsync(ct);
+        while (await rd.ReadAsync(ct))
+        {
+            lista.Add(new BiometriaSucursalDto
+            {
+                Sucursal = Convert.ToInt32(rd.GetValue(0)),
+                Nombre = rd.IsDBNull(1) ? "" : Convert.ToString(rd.GetValue(1))!.Trim(),
+            });
+        }
+        return lista;
+    }
+
     public async Task<BiometriaEstadoDto> ObtenerEstadoAsync(int? sucursal, CancellationToken ct = default)
     {
         var lector = _lector.ObtenerEstado();
@@ -301,22 +370,23 @@ public class BiometriaService : IBiometriaService
             LectorOcupado = lector.Ocupado,
             LectorDescripcion = lector.Descripcion,
         };
+
+        try { dto.SucursalAsistencia = _sucursalAsistencia.Obtener(); }
+        catch (HardwareException ex) { dto.MensajeSucursalAsistencia = ex.Message; }
+        if (dto.MensajeSucursalAsistencia.Length == 0) dto.MensajeSucursalAsistencia = _sucursalAsistencia.Error;
+
         try
         {
-            const string sql = """
-                SELECT GETDATE();
-                SELECT TOP 1 LTRIM(RTRIM(nombre)) FROM dbo.Cat_sucursales WITH (NOLOCK) WHERE cve_sucursal = @s;
-                """;
-            await using var cn = await AbrirConexionAsync(ct);
-            await using var cmd = new SqlCommand(sql, cn) { CommandTimeout = 10 };
-            cmd.Parameters.Add("@s", SqlDbType.Int).Value = dto.Sucursal;
-            await using var rd = await cmd.ExecuteReaderAsync(ct);
-            if (await rd.ReadAsync(ct)) dto.FechaServidor = rd.GetDateTime(0);
-            if (await rd.NextResultAsync(ct) && await rd.ReadAsync(ct) && !rd.IsDBNull(0))
-                dto.NombreSucursal = rd.GetString(0);
+            await using (var cn = await AbrirConexionAsync(ct))
+            await using (var cmd = Sp(cn, "huella_fecha_servidor", 10))
+                dto.FechaServidor = Convert.ToDateTime(await cmd.ExecuteScalarAsync(ct));
             dto.BdConectada = true;
+
+            var sucursales = await ObtenerSucursalesAsync(ct);
+            dto.NombreSucursal = sucursales.FirstOrDefault(s => s.Sucursal == dto.Sucursal)?.Nombre ?? "";
+            dto.NombreSucursalAsistencia = sucursales.FirstOrDefault(s => s.Sucursal == dto.SucursalAsistencia)?.Nombre ?? "";
         }
-        catch (Exception ex) when (ex is SqlException or HardwareException)
+        catch (Exception ex) when (ex is SqlException or HardwareException or InvalidCastException)
         {
             dto.MensajeBd = ex.Message;
         }
@@ -354,7 +424,7 @@ public class BiometriaService : IBiometriaService
         }
         catch (Exception ex) when (ex is HardwareDisconnectedException or SqlException or TimeoutException)
         {
-            _logger.LogWarning("cberp inalcanzable para huella de {Emp}: {Msg}. Usando cache local.", empleado, ex.Message);
+            _logger.LogWarning("Base de datos inalcanzable para huella de {Emp}: {Msg}. Usando cache local.", empleado, ex.Message);
         }
 
         // Respaldo WAN: el padron cacheado (memoria/archivo).
@@ -417,7 +487,7 @@ public class BiometriaService : IBiometriaService
         }
         catch (Exception ex) when (ex is SqlException or TimeoutException or InvalidOperationException or ArgumentException)
         {
-            throw new HardwareDisconnectedException($"No se pudo conectar a cberp: {ex.Message}");
+            throw new HardwareDisconnectedException($"No se pudo conectar a la base de datos: {ex.Message}");
         }
     }
 
@@ -447,7 +517,7 @@ public class BiometriaService : IBiometriaService
             }
             catch (Exception ex) when (ex is SqlException or TimeoutException or HardwareException)
             {
-                _logger.LogWarning("cberp inalcanzable para padron de huellas: {Msg}. Usando cache local.", ex.Message);
+                _logger.LogWarning("Base de datos inalcanzable para padron de huellas: {Msg}. Usando cache local.", ex.Message);
             }
 
             if (_padron.Count > 0) return _padron; // memoria vieja sigue siendo util
@@ -463,7 +533,7 @@ public class BiometriaService : IBiometriaService
             }
 
             throw new HardwareDisconnectedException(
-                "No se pudo cargar el padron de huellas: cberp inalcanzable y sin cache local.");
+                "Sin padron de huellas: la base de datos no responde y no hay cache local.");
         }
         finally
         {
