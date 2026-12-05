@@ -83,19 +83,31 @@ $json | ConvertTo-Json -Depth 10 | Set-Content $appSettingsPath -Encoding UTF8
 Write-Host "[2/7] appsettings.json configurado (puerto=$Puerto)" -ForegroundColor Green
 
 # --- 3. Perfil de red Privada (requisito mDNS/LLMNR) ---
-Get-NetConnectionProfile | Where-Object { $_.NetworkCategory -ne 'Private' } | ForEach-Object {
-    Set-NetConnectionProfile -InterfaceIndex $_.InterfaceIndex -NetworkCategory Private
-    Write-Host "      Red '$($_.Name)' -> Privada"
+# No es indispensable (solo mDNS/LAN): si una red no se deja cambiar (VPN, red
+# sin identificar, politica de dominio) se avisa y se sigue.
+Get-NetConnectionProfile -ErrorAction SilentlyContinue | Where-Object { $_.NetworkCategory -ne 'Private' } | ForEach-Object {
+    try {
+        Set-NetConnectionProfile -InterfaceIndex $_.InterfaceIndex -NetworkCategory Private -ErrorAction Stop
+        Write-Host "      Red '$($_.Name)' -> Privada"
+    } catch {
+        Write-Warning "No se pudo poner la red '$($_.Name)' en Privada: $($_.Exception.Message)"
+    }
 }
-Write-Host "[3/7] Perfil de red en Privada" -ForegroundColor Green
+Write-Host "[3/7] Perfil de red revisado" -ForegroundColor Green
 
 # --- 4. Firewall: puerto solo para la subred local ---
-$regla = Get-NetFirewallRule -DisplayName "Worker Kestrel API LAN" -ErrorAction SilentlyContinue
-if ($regla) { Remove-NetFirewallRule -DisplayName "Worker Kestrel API LAN" }
-New-NetFirewallRule -DisplayName "Worker Kestrel API LAN" `
-    -Direction Inbound -Action Allow -Protocol TCP -LocalPort $Puerto `
-    -Profile Private,Domain -RemoteAddress LocalSubnet | Out-Null
-Write-Host "[4/7] Regla de firewall creada (TCP $Puerto, solo LocalSubnet)" -ForegroundColor Green
+# Solo hace falta para equipos de la LAN (el checador usa localhost): si el
+# firewall esta deshabilitado o administrado, se avisa y se sigue.
+try {
+    $regla = Get-NetFirewallRule -DisplayName "Worker Kestrel API LAN" -ErrorAction SilentlyContinue
+    if ($regla) { Remove-NetFirewallRule -DisplayName "Worker Kestrel API LAN" -ErrorAction Stop }
+    New-NetFirewallRule -DisplayName "Worker Kestrel API LAN" `
+        -Direction Inbound -Action Allow -Protocol TCP -LocalPort $Puerto `
+        -Profile Private,Domain -RemoteAddress LocalSubnet -ErrorAction Stop | Out-Null
+    Write-Host "[4/7] Regla de firewall creada (TCP $Puerto, solo LocalSubnet)" -ForegroundColor Green
+} catch {
+    Write-Warning "No se pudo crear la regla de firewall: $($_.Exception.Message)"
+}
 
 # --- 5. Servicio de Windows ---
 $servicio = Get-Service -Name $ServiceName -ErrorAction SilentlyContinue
@@ -110,7 +122,8 @@ sc.exe description $ServiceName "berllanoWorker - micro-API local de hardware (i
 Write-Host "[5/7] Servicio '$ServiceName' registrado" -ForegroundColor Green
 
 # --- 6. Iniciar y verificar ---
-Start-Service -Name $ServiceName
+try { Start-Service -Name $ServiceName -ErrorAction Stop }
+catch { Write-Warning "El servicio no arranco: $($_.Exception.Message)" }
 Start-Sleep -Seconds 3
 try {
     $identidad = Invoke-RestMethod -Uri "http://localhost:$Puerto/api/sistema/identidad" -TimeoutSec 5

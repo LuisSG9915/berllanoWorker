@@ -251,8 +251,8 @@ public sealed class DigitalPersonaLector : ILectorHuella
         }
         catch (Exception ex)
         {
-            _logger.LogWarning("No se pudo iniciar captura de huella: {Msg}", ex.Message);
-            throw new HardwareDisconnectedException("Lector de huellas desconectado del puerto USB.");
+            _logger.LogWarning("No se pudo iniciar captura de huella: {Tipo}: {Msg}", ex.GetType().Name, ex.Message);
+            throw new HardwareDisconnectedException($"No se pudo abrir el lector de huellas: {ex.Message}");
         }
     }
 

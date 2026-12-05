@@ -7,12 +7,16 @@ namespace berllanoWorker.Services.Lectores;
 // Para agregar otra marca: crear una clase que implemente ILectorHuella y sumarla al switch.
 public static class FabricaLector
 {
+    // Acepta la marca o el nombre del dispositivo como lo muestra Windows
+    // (ej. "U.are.U® 4500 Fingerprint Reader").
     public static string Normalizar(string? marca)
-        => string.IsNullOrWhiteSpace(marca) ? "digitalpersona" : marca.Trim().ToLowerInvariant() switch
-        {
-            "digitalpersona" or "digital persona" or "uareu" or "u.are.u" or "u.are.u 4500" => "digitalpersona",
-            var otra => otra,
-        };
+    {
+        if (string.IsNullOrWhiteSpace(marca)) return "digitalpersona";
+        var m = marca.Trim().ToLowerInvariant();
+        return m.Contains("digitalpersona") || m.Contains("digital persona") || m.Contains("u.are.u") || m.Contains("uareu")
+            ? "digitalpersona"
+            : m;
+    }
 
     public static ILectorHuella Crear(string marca, IServiceProvider sp)
         => Normalizar(marca) switch

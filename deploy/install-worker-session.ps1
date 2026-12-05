@@ -50,7 +50,11 @@ if (-not (Test-Path "$InstallDir\berllanoWorker.exe")) {
 $vbsPath = Join-Path $InstallDir "run-worker-hidden.vbs"
 $vbs = @'
 ' Lanza berllanoWorker.exe sin ventana de consola (Kestrel).
-Dim fso, shell, exe, workDir
+' La tarea lo corre al iniciar sesion y cada 5 minutos: si ya esta corriendo no hace nada
+' (asi se vuelve a levantar solo si se cae).
+Dim fso, shell, exe, workDir, wmi
+Set wmi = GetObject("winmgmts:\\.\root\cimv2")
+If wmi.ExecQuery("SELECT ProcessId FROM Win32_Process WHERE Name = 'berllanoWorker.exe'").Count > 0 Then WScript.Quit 0
 Set fso = CreateObject("Scripting.FileSystemObject")
 Set shell = CreateObject("Wscript.Shell")
 workDir = fso.GetParentFolderName(WScript.ScriptFullName)
@@ -65,9 +69,16 @@ Write-Host "[1/4] Launcher oculto: $vbsPath" -ForegroundColor Green
 $usuarioSolo = $TaskUser.Split('\')[-1]
 $action = New-ScheduledTaskAction -Execute "wscript.exe" -Argument "`"$vbsPath`""
 $trigger = New-ScheduledTaskTrigger -AtLogOn -User $TaskUser
-$principal = New-ScheduledTaskPrincipal -UserId $usuarioSolo -LogonType Interactive -RunLevel Limited
+# Vigilante: repite cada 5 minutos sin fin (el .vbs no hace nada si el worker ya corre).
+$trigger.Repetition = (New-ScheduledTaskTrigger -Once -At (Get-Date) -RepetitionInterval (New-TimeSpan -Minutes 5)).Repetition
+$trigger.Repetition.Duration = ''
+# Highest: el SDK DPFP solo abre el lector con prioridad alta (la unica que entrega
+# las muestras) si el proceso tiene permisos de administrador; con Limited el lector
+# aparece en la lista pero StartCapture falla ("lector desconectado").
+$principal = New-ScheduledTaskPrincipal -UserId $usuarioSolo -LogonType Interactive -RunLevel Highest
 $settings = New-ScheduledTaskSettingsSet -MultipleInstances IgnoreNew `
-    -ExecutionTimeLimit ([TimeSpan]::Zero) -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1)
+    -ExecutionTimeLimit ([TimeSpan]::Zero) -StartWhenAvailable `
+    -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
 
 Register-ScheduledTask -TaskName $TaskName -Action $action -Trigger $trigger `
     -Principal $principal -Settings $settings -Force `
@@ -97,6 +108,7 @@ try {
 Write-Host ""
 Write-Host "=== NOTAS ===" -ForegroundColor Cyan
 Write-Host "- Todo corre en :5000 (impresion + terminal + biometria) como pide la spec."
-Write-Host "- Si no hay sesion iniciada no hay worker (normal en cajas con autologon)."
+Write-Host "- Si no hay sesion iniciada no hay worker: configure el inicio automatico (configurar-autologon.ps1)."
+Write-Host "- Si el worker se cae, la tarea lo vuelve a levantar en maximo 5 minutos."
 Write-Host "- Para volver a servicio: sc.exe config $ServiceName start= auto; Start-Service $ServiceName (huella NO funcionara)."
 Write-Host "- Para detenerlo: Task Manager -> berllanoWorker.exe (o Stop-Process -Name berllanoWorker)."
